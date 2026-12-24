@@ -79,8 +79,9 @@ impl Monitor {
                     .and_then(|value| value.trim().parse::<f64>().ok())
                     .and_then(FrameSample::from_display_interval)
                 {
-                    if sender.try_send(MonitorMessage::Frame(sample)).is_err() {
-                        break;
+                    match sender.try_send(MonitorMessage::Frame(sample)) {
+                        Ok(()) | Err(mpsc::TrySendError::Full(_)) => {},
+                        Err(mpsc::TrySendError::Disconnected(_)) => break,
                     }
                 }
             }
