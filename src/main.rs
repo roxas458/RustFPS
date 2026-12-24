@@ -154,7 +154,7 @@ impl eframe::App for RustFpsApp {
                 .map(|(i, fps)| [i as f64, fps]).collect();
             Plot::new("fps_plot").height(260.0).include_y(0.0)
                 .allow_drag(false).allow_zoom(false).show(ui, |plot| {
-                    plot.line(Line::new("FPS", points));
+                    plot.line(Line::new(points));
                 });
             ui.small("Values are unavailable until valid display-change ETW observations arrive. No synthetic data.");
             ui.small("A running process is not necessarily a game. Results depend on PresentMon/Windows ETW support.");

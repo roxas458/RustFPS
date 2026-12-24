@@ -8,34 +8,17 @@ jobs:
   build:
     runs-on: windows-2022
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Format Rust sources
-        run: cargo fmt --all
       - name: Check formatting
         run: cargo fmt --all -- --check
-      - name: Commit initial formatting and Cargo.lock
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')
-        shell: pwsh
-        run: |
-          cargo generate-lockfile
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src tests Cargo.lock
-          git diff --cached --quiet
-          if ($LASTEXITCODE -ne 0) {
-            git commit -m "style: apply rustfmt and lock dependencies"
-            git push
-          }
       - name: Unit and integration tests
-        run: cargo test --all-targets
+        run: cargo test --all-targets --locked
       - name: Build Windows x64
-        run: cargo build --release --target x86_64-pc-windows-msvc
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
