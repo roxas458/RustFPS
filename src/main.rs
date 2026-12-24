@@ -20,6 +20,8 @@ struct RustFpsApp {
     refresh_ms: u64,
     last_process_scan: Instant,
     dark: bool,
+    frametime_plot: bool,
+    export_path: String,
 }
 
 impl Default for RustFpsApp {
@@ -44,6 +46,8 @@ impl Default for RustFpsApp {
             refresh_ms: 250,
             last_process_scan: Instant::now(),
             dark: true,
+            frametime_plot: false,
+            export_path: "rustfps-benchmark.csv".into(),
         }
     }
 }
@@ -150,11 +154,33 @@ impl eframe::App for RustFpsApp {
                     col.heading(value.map(|v| format!("{v:.1}")).unwrap_or_else(|| "—".into()));
                 }
             });
+            ui.horizontal(|ui| {
+                for (label, fraction) in [("1% low", 0.01), ("0.1% low", 0.001)] {
+                    ui.label(format!("{label}: {}", self.stats.low_fps(fraction)
+                        .map(|v| format!("{v:.1} FPS")).unwrap_or_else(|| "—".into())));
+                }
+                ui.checkbox(&mut self.frametime_plot, "Frametime graph");
+            });
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(&mut self.export_path);
+                if ui.add_enabled(!self.stats.is_empty(), egui::Button::new("Export CSV")).clicked() {
+                    let result = std::fs::OpenOptions::new().write(true).create_new(true)
+                        .open(&self.export_path).and_then(|file| self.stats.export_csv(file));
+                    self.status = match result {
+                        Ok(()) => format!("Exported {}", self.export_path),
+                        Err(error) => format!("Export failed: {error}"),
+                    };
+                }
+            });
             ui.label(format!("Frametime: {}",
                 self.stats.latest_frametime().map(|v| format!("{v:.2} ms")).unwrap_or_else(|| "—".into())));
             ui.label(format!("Valid display intervals: {} (rolling 2048)", self.stats.len()));
-            let points: PlotPoints = self.stats.recent().enumerate()
-                .map(|(i, fps)| [i as f64, fps]).collect();
+            let points: PlotPoints = if self.frametime_plot {
+                self.stats.frametimes().enumerate().map(|(i, ms)| [i as f64, ms]).collect()
+            } else {
+                self.stats.recent().enumerate().map(|(i, fps)| [i as f64, fps]).collect()
+            };
+            ui.label(if self.frametime_plot { "Frametime (ms)" } else { "FPS" });
             Plot::new("fps_plot").height(260.0).include_y(0.0)
                 .allow_drag(false).allow_zoom(false).show(ui, |plot| {
                     plot.line(Line::new(points));
