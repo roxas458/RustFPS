@@ -23,17 +23,28 @@ pub struct FrameStats {
 
 impl FrameStats {
     pub fn new(capacity: usize) -> Self {
-        Self { samples: VecDeque::new(), capacity }
+        Self {
+            samples: VecDeque::new(),
+            capacity,
+        }
     }
 
     pub fn push(&mut self, sample: FrameSample) {
-        if self.capacity == 0 { return; }
-        if self.samples.len() == self.capacity { self.samples.pop_front(); }
+        if self.capacity == 0 {
+            return;
+        }
+        if self.samples.len() == self.capacity {
+            self.samples.pop_front();
+        }
         self.samples.push_back(sample);
     }
 
-    pub fn len(&self) -> usize { self.samples.len() }
-    pub fn is_empty(&self) -> bool { self.samples.is_empty() }
+    pub fn len(&self) -> usize {
+        self.samples.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
     pub fn recent(&self) -> impl Iterator<Item = f64> + '_ {
         self.samples.iter().map(|s| s.fps())
     }

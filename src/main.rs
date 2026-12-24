@@ -26,23 +26,40 @@ impl Default for RustFpsApp {
     fn default() -> Self {
         let mut system = System::new();
         let processes = processes::enumerate(&mut system);
-        let executable = std::env::current_exe().ok().and_then(|p|
-            p.parent().map(|folder| folder.join("PresentMon.exe").to_string_lossy().to_string()))
+        let executable = std::env::current_exe()
+            .ok()
+            .and_then(|p| {
+                p.parent()
+                    .map(|folder| folder.join("PresentMon.exe").to_string_lossy().to_string())
+            })
             .unwrap_or_else(|| "PresentMon.exe".into());
         Self {
-            system, processes, selected_pid: None, executable, monitor: None,
-            stats: FrameStats::new(2048), status: "Idle — select a process".into(),
-            refresh_ms: 250, last_process_scan: Instant::now(), dark: true,
+            system,
+            processes,
+            selected_pid: None,
+            executable,
+            monitor: None,
+            stats: FrameStats::new(2048),
+            status: "Idle — select a process".into(),
+            refresh_ms: 250,
+            last_process_scan: Instant::now(),
+            dark: true,
         }
     }
 }
 
 impl RustFpsApp {
     fn start(&mut self) {
-        let Some(pid) = self.selected_pid else { self.status = "Choose a process first".into(); return; };
+        let Some(pid) = self.selected_pid else {
+            self.status = "Choose a process first".into();
+            return;
+        };
         self.stats = FrameStats::new(2048);
         match Monitor::start(&PathBuf::from(&self.executable), pid) {
-            Ok(monitor) => { self.monitor = Some(monitor); self.status = format!("Collecting ETW for PID {pid}"); }
+            Ok(monitor) => {
+                self.monitor = Some(monitor);
+                self.status = format!("Collecting ETW for PID {pid}");
+            }
             Err(error) => self.status = error,
         }
     }
@@ -54,20 +71,31 @@ impl RustFpsApp {
 
 impl eframe::App for RustFpsApp {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        ctx.set_visuals(if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+        ctx.set_visuals(if self.dark {
+            egui::Visuals::dark()
+        } else {
+            egui::Visuals::light()
+        });
         let mut finished = false;
         if let Some(monitor) = &mut self.monitor {
             for _ in 0..4096 {
                 match monitor.messages.try_recv() {
                     Ok(MonitorMessage::Frame(sample)) => self.stats.push(sample),
                     Ok(MonitorMessage::Status(msg)) => self.status = msg,
-                    Ok(MonitorMessage::Exit) => { finished = true; break; }
+                    Ok(MonitorMessage::Exit) => {
+                        finished = true;
+                        break;
+                    }
                     Err(_) => break,
                 }
             }
-            if monitor.has_exited() { finished = true; }
+            if monitor.has_exited() {
+                finished = true;
+            }
         }
-        if finished { self.stop(); }
+        if finished {
+            self.stop();
+        }
         if self.last_process_scan.elapsed() >= Duration::from_secs(3) {
             self.processes = processes::enumerate(&mut self.system);
             self.last_process_scan = Instant::now();
@@ -136,6 +164,9 @@ impl eframe::App for RustFpsApp {
 }
 
 fn main() -> eframe::Result {
-    eframe::run_native("RustFPS", eframe::NativeOptions::default(),
-        Box::new(|_| Ok(Box::<RustFpsApp>::default())))
+    eframe::run_native(
+        "RustFPS",
+        eframe::NativeOptions::default(),
+        Box::new(|_| Ok(Box::<RustFpsApp>::default())),
+    )
 }

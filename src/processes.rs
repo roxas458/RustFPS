@@ -12,18 +12,27 @@ pub fn enumerate(system: &mut System) -> Vec<GameProcess> {
         true,
         ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
     );
-    let mut processes: Vec<_> = system.processes().iter()
+    let mut processes: Vec<_> = system
+        .processes()
+        .iter()
         .filter_map(|(pid, process)| {
             let name = process.name().to_string_lossy().to_string();
             let exe = process.exe()?;
             if !name.to_ascii_lowercase().ends_with(".exe") || exe.as_os_str().is_empty() {
                 return None;
             }
-            Some(GameProcess { pid: pid.as_u32(), name })
+            Some(GameProcess {
+                pid: pid.as_u32(),
+                name,
+            })
         })
         .collect();
-    processes.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase())
-        .then(a.pid.cmp(&b.pid)));
+    processes.sort_by(|a, b| {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+            .then(a.pid.cmp(&b.pid))
+    });
     processes
 }
 

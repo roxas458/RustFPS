@@ -25,11 +25,22 @@ pub struct Monitor {
 impl Monitor {
     pub fn start(binary: &Path, pid: u32) -> Result<Self, String> {
         if !binary.is_file() {
-            return Err(format!("PresentMon executable not found: {}. See README.", binary.display()));
+            return Err(format!(
+                "PresentMon executable not found: {}. See README.",
+                binary.display()
+            ));
         }
         let mut child = Command::new(binary)
-            .args(["--process_id", &pid.to_string(), "--output_stdout", "--no_console_stats",
-                "--v1_metrics", "--exclude_dropped", "--no_track_gpu", "--no_track_input"])
+            .args([
+                "--process_id",
+                &pid.to_string(),
+                "--output_stdout",
+                "--no_console_stats",
+                "--v1_metrics",
+                "--exclude_dropped",
+                "--no_track_gpu",
+                "--no_track_input",
+            ])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .stdin(Stdio::null())
@@ -44,21 +55,33 @@ impl Monitor {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
                 let fields: Vec<&str> = line.trim_start_matches('\u{feff}').split(',').collect();
-                if let Some(position) = fields.iter().position(|v| v.trim() == "MsBetweenDisplayChange") {
+                if let Some(position) = fields
+                    .iter()
+                    .position(|v| v.trim() == "MsBetweenDisplayChange")
+                {
                     display_col = Some(position);
                     pid_col = fields.iter().position(|v| v.trim() == "ProcessID");
                     saw_header = true;
                     continue;
                 }
-                let (Some(col), Some(pid_index)) = (display_col, pid_col) else { continue };
-                if fields.get(pid_index).and_then(|v| v.trim().parse::<u32>().ok()) != Some(pid) {
+                let (Some(col), Some(pid_index)) = (display_col, pid_col) else {
+                    continue;
+                };
+                if fields
+                    .get(pid_index)
+                    .and_then(|v| v.trim().parse::<u32>().ok())
+                    != Some(pid)
+                {
                     continue;
                 }
-                if let Some(sample) = fields.get(col)
+                if let Some(sample) = fields
+                    .get(col)
                     .and_then(|value| value.trim().parse::<f64>().ok())
                     .and_then(FrameSample::from_display_interval)
                 {
-                    if sender.try_send(MonitorMessage::Frame(sample)).is_err() { break; }
+                    if sender.try_send(MonitorMessage::Frame(sample)).is_err() {
+                        break;
+                    }
                 }
             }
             if !saw_header {
@@ -67,7 +90,10 @@ impl Monitor {
             }
             let _ = sender.try_send(MonitorMessage::Exit);
         });
-        Ok(Self { child, messages: receiver })
+        Ok(Self {
+            child,
+            messages: receiver,
+        })
     }
 
     pub fn stop(&mut self) {
@@ -81,7 +107,9 @@ impl Monitor {
 }
 
 impl Drop for Monitor {
-    fn drop(&mut self) { self.stop(); }
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[cfg(test)]
