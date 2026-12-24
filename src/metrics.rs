@@ -30,7 +30,7 @@ impl FrameStats {
     }
 
     pub fn push(&mut self, sample: FrameSample) {
-        if self.capacity == 0 {
+        if self.capacity == 0 || FrameSample::from_display_interval(sample.frametime_ms).is_none() {
             return;
         }
         if self.samples.len() == self.capacity {
@@ -48,6 +48,29 @@ impl FrameStats {
     pub fn recent(&self) -> impl Iterator<Item = f64> + '_ {
         self.samples.iter().map(|s| s.fps())
     }
+    pub fn frametimes(&self) -> impl Iterator<Item = f64> + '_ {
+        self.samples.iter().map(|s| s.frametime_ms)
+    }
+
+    /// Mean FPS of the slowest fraction of the rolling sample window.
+    pub fn low_fps(&self, fraction: f64) -> Option<f64> {
+        if self.is_empty() || !fraction.is_finite() || fraction <= 0.0 || fraction > 1.0 {
+            return None;
+        }
+        let mut times: Vec<_> = self.frametimes().collect();
+        times.sort_by(|a, b| b.total_cmp(a));
+        let count = ((times.len() as f64 * fraction).ceil() as usize).max(1);
+        Some(1000.0 * count as f64 / times[..count].iter().sum::<f64>())
+    }
+
+    pub fn export_csv(&self, mut writer: impl std::io::Write) -> std::io::Result<()> {
+        writeln!(writer, "sample,frametime_ms,fps")?;
+        for (index, sample) in self.samples.iter().enumerate() {
+            writeln!(writer, "{},{:.6},{:.6}", index + 1, sample.frametime_ms, sample.fps())?;
+        }
+        Ok(())
+    }
+
     pub fn latest_frametime(&self) -> Option<f64> {
         self.samples.back().map(|s| s.frametime_ms)
     }
@@ -78,6 +101,19 @@ mod tests {
             assert!(FrameSample::from_display_interval(ms).is_none());
         }
     }
+    #[test]
+    fn slow_frames_and_csv() {
+        let mut stats = FrameStats::new(100);
+        for ms in [10.0, 20.0, 40.0, 80.0] {
+            stats.push(FrameSample::from_display_interval(ms).unwrap());
+        }
+        assert_eq!(stats.low_fps(0.01), Some(12.5));
+        assert!((stats.low_fps(0.5).unwrap() - 1000.0 / 60.0).abs() < 0.0001);
+        let mut csv = Vec::new();
+        stats.export_csv(&mut csv).unwrap();
+        assert_eq!(String::from_utf8(csv).unwrap().lines().count(), 5);
+    }
+
     #[test]
     fn computes_time_weighted_fps() {
         let mut stats = FrameStats::new(2);
