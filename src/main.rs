@@ -94,7 +94,10 @@ impl eframe::App for RustFpsApp {
             }
         }
         if finished {
-            self.stop();
+            self.monitor = None;
+            if self.status.starts_with("Collecting ETW") {
+                self.status = "Capture ended".into();
+            }
         }
         if self.last_process_scan.elapsed() >= Duration::from_secs(3) {
             self.processes = processes::enumerate(&mut self.system);
