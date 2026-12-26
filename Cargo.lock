@@ -1960,11 +1960,12 @@ dependencies = [
 
 [[package]]
 name = "rustfps"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui_plot",
  "sysinfo",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -1,70 +1,53 @@
-# RustFPS
+# RustFPS 0.2.0
 
-RustFPS is a free, MIT-licensed Windows FPS monitoring GUI written in Rust.
-Inspired by Fraps, but independently developed. **Version 0.1.0 is a development foundation, not a fully native ETW engine yet.**
+A free, MIT-licensed Windows 10/11 performance monitor written in Rust. Inspired by Fraps, but independently developed, with no game hooks, injected DLLs or kernel drivers.
 
-## What works in the first milestone
+## Capture modes
 
-- Native egui/eframe Windows GUI with a rolling FPS graph, light/dark theme and refresh interval.
-- Enumerate running executable processes; manually select a target PID.
-- Capture **real ETW-derived presented-frame observations** through an optional external Intel PresentMon command-line executable.
-- Display instant FPS, time-weighted average FPS, min/max interval FPS and frametime.
-- Bounded frame buffers; no game injection, hooking or synthetic FPS.
-- Windows x64 GitHub Actions build and unit/integration tests.
+| Backend | What is measured | Requirements |
+| --- | --- | --- |
+| Native ETW (application) | Time between successful DXGI/D3D9 Present starts, paired with a successful stop | Windows ETW permission; no external executable |
+| Native ETW (direct hardware flip) | Intervals between a narrow set of confirmed MMIO/immediate and VSync hardware flip observations correlated with successful runtime Present calls | Experimental; supported kernel events and ETW permission |
+| PresentMon (reference) | Display-change intervals from Intel PresentMon's CLI | Separately installed PresentMon console executable |
 
-## Important: PresentMon is currently a required external dependency
+**Important:** application Present FPS is not displayed FPS. The native direct-flip backend does not yet support DWM/Win32k composed paths, multi-plane overlays, all hardware queues, Vulkan or OpenGL in general. It intentionally reports no values on unsupported paths rather than extrapolating. Both native modes select the first accepted swapchain and do not aggregate simultaneous swapchains. Restart capture if the target recreates its swapchain. Neither native mode is validated against real game traces yet. Use the reference backend for display metrics until validation is complete.
 
-Download the official Intel PresentMon **standalone console** release from
-https://github.com/GameTechDev/PresentMon/releases and put the matching
-`PresentMon.exe` next to `rustfps.exe`, or type its full path into the GUI.
-Not every PresentMon release artifact has the same executable name: use the
-actual console binary supplied by the release, renamed to `PresentMon.exe`
-if necessary. The RustFPS artifact **does not bundle PresentMon**.
+## Usage
 
-The adapter launches the console app with
-`--process_id <PID> --output_stdout --no_console_stats --v1_metrics --exclude_dropped --no_track_gpu --no_track_input`.
-The parser reads the `MsBetweenDisplayChange` column, rather than counting
-`Present()` calls. Missing, invalid and non-displayed observations are never
-substituted with guessed FPS. This is **display-change FPS**, not necessarily
-the rate at which the engine renders frames.
+1. Start a game/application. Run `rustfps.exe` and choose its PID. Select a backend and click Start monitoring. If ETW access is denied, use an account with appropriate tracing permissions (e.g. administrator). Do not bypass anti-cheat restrictions.
+2. The rolling graph displays the latest 2,048 accepted intervals, FPS, frametime, min/max, time-weighted average, and slowest 1% / 0.1% FPS (mean of the slowest intervals, inverted).
+3. Enable the separate transparent, always-on-top, click-through desktop overlay. Configure desktop position, font size and color. The overlay is intended for windowed/borderless games; exclusive fullscreen is not supported. An idle/unsupported stream is shown as `—` rather than as zero or stale FPS.
+4. Configure Ctrl+Shift+F1–F11 shortcuts and click Apply hotkeys (defaults F8 for overlay and F9 for benchmark). Only these registered combinations are consumed. Settings persist under `%LOCALAPPDATA%/RustFPS/settings-v1.txt`.
+5. Set a CSV filename and duration (5–600 seconds), then start a benchmark during monitoring. It records accepted intervals for the complete timed run, up to 1,000,000 samples, independently of the rolling graph. The first interval is discarded because it may start before the benchmark. Elapsed time in CSV is consumer receipt time, not the original ETW timestamp. A stopped, empty, lost-data or capacity-limited run is marked partial. A separate Export recent button saves the rolling window. Existing files are never overwritten.
+6. System-wide hardware values are sampled once per second: CPU, used/total RAM, busiest GPU engine utilization and dedicated GPU memory usage across reported adapters. GPU counters not available from Windows PDH are shown as `—`; no GPU utilization is fabricated.
 
-Some systems require elevated tracing permissions. Some games or graphics
-paths may yield no usable events. An empty graph means *no valid observations*,
-not 0 FPS. Do not circumvent anti-cheat restrictions.
+### Optional reference backend
 
-## Build locally
+Download the official standalone console release from <https://github.com/GameTechDev/PresentMon/releases>. Provide its path in the GUI or place it beside RustFPS as `PresentMon.exe`. RustFPS does not bundle it. The adapter parses `MsBetweenDisplayChange`, `ProcessID` and `SwapChainAddress` from the v1 CSV output and selects one swapchain. This preserves the existing display measurement mode while native coverage evolves.
 
-Requires Windows 10/11, current Rust stable, and the MSVC C++ build tools:
+## Build and verification
+
+Requires stable Rust and MSVC C++ build tools on Windows:
 
 ```powershell
 cargo fmt --all -- --check
-cargo test --all-targets
-cargo run --release
+cargo test --all-targets --locked
+cargo build --release --locked --target x86_64-pc-windows-msvc
 ```
 
-GitHub Actions uploads the Windows x64 executable as a workflow artifact.
-No code injection or game DLL is used.
+GitHub Actions uploads `RustFPS-0.2.0-Windows-x64`. See [runtime validation checklist](docs/VALIDATION.md) for graphics coverage and comparison procedure. A successful CI compile does not prove measurement accuracy, overlay visibility or ETW access on a gaming PC.
 
-## Architecture and future work
+## Architecture
 
-- `src/processes.rs`: process discovery.
-- `src/presentmon.rs`: isolated ETW-derived capture adapter.
-- `src/metrics.rs`: bounded interval aggregation (independently tested).
-- `src/main.rs`: Windows native interface, process selection and chart.
-
-The planned native Rust ETW collector will require careful correlation of
-DXGI/D3D9, DxgKrnl, DWM and Win32k events. Treating every ETW present
-notification as a displayed frame produces incorrect FPS. RustFPS will not
-claim full API support until measured and validated against reference traces.
+- `native_etw.rs`: owned real-time Windows ETW session, provider filters, TDH property decoding, QPC and loss reporting.
+- `correlation.rs`: bounded runtime start/stop and experimental present → queue → display correlation, PID and swapchain isolation.
+- `capture.rs`, `presentmon.rs`: backend selection, bounded channels and reference capture adapter.
+- `metrics.rs`, `benchmark.rs`: validated interval aggregation and full timed CSV capture.
+- `hardware.rs`, `hotkeys.rs`, `settings.rs`: independent hardware worker, registered global shortcuts and persisted configuration.
+- `app.rs`, `overlay.rs`: dashboard and separate non-injected overlay.
 
 ## Attribution
 
-The current adapter executes Intel PresentMon as an **external tool**. It does
-not copy or distribute its code or binary. PresentMon is an MIT-licensed
-open-source project © Intel Corporation and contributors:
-https://github.com/GameTechDev/PresentMon (see its LICENSE.txt).
-RustFPS is an independent project and is not affiliated with Intel.
+Microsoft Windows ETW provider manifest identifiers and event schema names are public API/data. The Intel PresentMon MIT-licensed project is used as a technical reference and optional external executable, not redistributed. See its [repository and license](https://github.com/GameTechDev/PresentMon). RustFPS is independent of Intel.
 
-## License
-
-MIT; see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

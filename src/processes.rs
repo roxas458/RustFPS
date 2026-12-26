@@ -4,6 +4,7 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 pub struct GameProcess {
     pub pid: u32,
     pub name: String,
+    pub started_at: u64,
 }
 
 pub fn enumerate(system: &mut System) -> Vec<GameProcess> {
@@ -24,6 +25,7 @@ pub fn enumerate(system: &mut System) -> Vec<GameProcess> {
             Some(GameProcess {
                 pid: pid.as_u32(),
                 name,
+                started_at: process.start_time(),
             })
         })
         .collect();

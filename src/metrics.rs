@@ -7,7 +7,8 @@ pub struct FrameSample {
 
 impl FrameSample {
     pub fn from_display_interval(ms: f64) -> Option<Self> {
-        (ms.is_finite() && ms > 0.0 && ms < 10_000.0).then_some(Self { frametime_ms: ms })
+        (ms.is_finite() && ms > 0.0 && ms < 10_000.0 && (1000.0 / ms).is_finite())
+            .then_some(Self { frametime_ms: ms })
     }
 
     pub fn fps(self) -> f64 {
@@ -66,7 +67,13 @@ impl FrameStats {
     pub fn export_csv(&self, mut writer: impl std::io::Write) -> std::io::Result<()> {
         writeln!(writer, "sample,frametime_ms,fps")?;
         for (index, sample) in self.samples.iter().enumerate() {
-            writeln!(writer, "{},{:.6},{:.6}", index + 1, sample.frametime_ms, sample.fps())?;
+            writeln!(
+                writer,
+                "{},{:.6},{:.6}",
+                index + 1,
+                sample.frametime_ms,
+                sample.fps()
+            )?;
         }
         Ok(())
     }

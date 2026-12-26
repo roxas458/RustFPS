@@ -1,0 +1,158 @@
+use crate::capture::Backend;
+use std::{fs, io, path::PathBuf};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    pub backend: Backend,
+    pub presentmon: String,
+    pub dark: bool,
+    pub refresh_ms: u64,
+    pub overlay: bool,
+    pub overlay_x: f32,
+    pub overlay_y: f32,
+    pub overlay_font: f32,
+    pub overlay_rgb: [u8; 3],
+    pub overlay_key: u8,
+    pub benchmark_key: u8,
+    pub benchmark_secs: u64,
+    pub export_path: String,
+    pub benchmark_path: String,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        let presentmon = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|dir| dir.join("PresentMon.exe")))
+            .unwrap_or_else(|| "PresentMon.exe".into());
+        Self {
+            backend: Backend::NativeApplication,
+            presentmon: presentmon.to_string_lossy().into(),
+            dark: true,
+            refresh_ms: 250,
+            overlay: false,
+            overlay_x: 24.0,
+            overlay_y: 24.0,
+            overlay_font: 26.0,
+            overlay_rgb: [102, 235, 169],
+            overlay_key: 8,
+            benchmark_key: 9,
+            benchmark_secs: 60,
+            export_path: "rustfps-recent.csv".into(),
+            benchmark_path: "rustfps-benchmark.csv".into(),
+        }
+    }
+}
+impl Settings {
+    pub fn path() -> PathBuf {
+        let dir = std::env::var_os("LOCALAPPDATA")
+            .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
+            .unwrap_or_else(std::env::temp_dir);
+        dir.join("RustFPS").join("settings-v1.txt")
+    }
+    pub fn load() -> io::Result<Self> {
+        match fs::read_to_string(Self::path()) {
+            Ok(text) => Ok(Self::decode(&text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
+        }
+    }
+    pub fn save(&self) -> io::Result<()> {
+        let path = Self::path();
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+        fs::write(&temp, self.encode())?;
+        if let Err(e) = fs::rename(&temp, &path) {
+            let _ = fs::remove_file(temp);
+            return Err(e);
+        }
+        Ok(())
+    }
+    fn encode(&self) -> String {
+        format!("backend={}\npresentmon={}\ndark={}\nrefresh_ms={}\noverlay={}\nx={}\ny={}\nfont={}\nrgb={},{},{}\noverlay_key={}\nbenchmark_key={}\nbenchmark_secs={}\nexport_path={}\nbenchmark_path={}\n", self.backend.key(), clean(&self.presentmon), self.dark, self.refresh_ms, self.overlay, self.overlay_x, self.overlay_y, self.overlay_font, self.overlay_rgb[0], self.overlay_rgb[1], self.overlay_rgb[2], self.overlay_key, self.benchmark_key, self.benchmark_secs, clean(&self.export_path), clean(&self.benchmark_path))
+    }
+    fn decode(text: &str) -> Self {
+        let mut s = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match key {
+                "backend" => {
+                    if let Some(b) = Backend::parse(value) {
+                        s.backend = b;
+                    }
+                }
+                "presentmon" => s.presentmon = value.into(),
+                "dark" => s.dark = value.parse().unwrap_or(s.dark),
+                "refresh_ms" => {
+                    s.refresh_ms = value.parse::<u64>().unwrap_or(s.refresh_ms).clamp(50, 1000)
+                }
+                "overlay" => s.overlay = value.parse().unwrap_or(s.overlay),
+                "x" => s.overlay_x = finite(value, s.overlay_x, -10000.0, 10000.0),
+                "y" => s.overlay_y = finite(value, s.overlay_y, -10000.0, 10000.0),
+                "font" => s.overlay_font = finite(value, s.overlay_font, 14.0, 48.0),
+                "rgb" => {
+                    let values: Vec<_> = value
+                        .split(',')
+                        .filter_map(|v| v.parse::<u8>().ok())
+                        .collect();
+                    if values.len() == 3 {
+                        s.overlay_rgb.copy_from_slice(&values);
+                    }
+                }
+                "overlay_key" => {
+                    s.overlay_key = value.parse::<u8>().unwrap_or(s.overlay_key).clamp(1, 11)
+                }
+                "benchmark_key" => {
+                    s.benchmark_key = value.parse::<u8>().unwrap_or(s.benchmark_key).clamp(1, 11)
+                }
+                "benchmark_secs" => {
+                    s.benchmark_secs = value
+                        .parse::<u64>()
+                        .unwrap_or(s.benchmark_secs)
+                        .clamp(5, 600)
+                }
+                "export_path" => s.export_path = value.into(),
+                "benchmark_path" => s.benchmark_path = value.into(),
+                _ => {}
+            }
+        }
+        if s.overlay_key == s.benchmark_key {
+            s.benchmark_key = if s.overlay_key == 9 { 8 } else { 9 };
+        }
+        s
+    }
+}
+fn finite(value: &str, fallback: f32, min: f32, max: f32) -> f32 {
+    value
+        .parse::<f32>()
+        .ok()
+        .filter(|x| x.is_finite())
+        .unwrap_or(fallback)
+        .clamp(min, max)
+}
+fn clean(value: &str) -> String {
+    value.replace(['\n', '\r'], "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn roundtrip_and_validate() {
+        let s = Settings::default();
+        assert_eq!(Settings::decode(&s.encode()), s);
+        let s = Settings::decode(
+            "refresh_ms=0\nfont=NaN\nx=99999\noverlay_key=9\nbenchmark_key=9\nbackend=flip\n",
+        );
+        assert_eq!(s.refresh_ms, 50);
+        assert_eq!(s.overlay_font, 26.0);
+        assert_eq!(s.overlay_x, 10000.0);
+        assert_ne!(s.overlay_key, s.benchmark_key);
+        assert_eq!(s.backend, Backend::NativeFlip);
+    }
+}
