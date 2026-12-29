@@ -92,6 +92,12 @@ impl RuntimeCorrelator {
         if pid != self.pid {
             return;
         }
+        // Retire incomplete associations before they exhaust the bounded maps.
+        let max_age = self.intervals.frequency.saturating_mul(2);
+        self.pending
+            .retain(|_, p| ticks.saturating_sub(p.start) <= max_age);
+        self.submissions
+            .retain(|_, s| ticks.saturating_sub(s.present.start) <= max_age);
         if self.pending.len() >= 256 || self.submissions.len() >= 2048 {
             self.reset();
             self.overflow = true;
@@ -318,6 +324,17 @@ mod tests {
         assert!(c.stop(7, 2, Api::Dxgi, 0, 120).is_none());
         c.start(7, 1, Api::Dxgi, 9, 0, 125);
         assert_eq!(c.stop(7, 1, Api::Dxgi, 0, 126).unwrap().frametime_ms, 25.0);
+    }
+    #[test]
+    fn expired_submission_cannot_match_reused_fence() {
+        let mut c = RuntimeCorrelator::new(7, 1000, Mode::DirectFlip);
+        c.start(7, 1, Api::Dxgi, 9, 0, 100);
+        c.flip(7, 1, true);
+        c.submit(7, 1, 3, true, 101);
+        assert!(c.stop(7, 1, Api::Dxgi, 0, 102).is_none());
+        c.start(7, 1, Api::Dxgi, 9, 0, 2200);
+        assert!(c.submissions.is_empty());
+        assert!(c.screen(3, 2201).is_none());
     }
     #[test]
     fn flip_requires_success_and_screen_fence_even_when_screen_arrives_first() {
