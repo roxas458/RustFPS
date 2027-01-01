@@ -9,6 +9,8 @@ pub enum Hotkey {
 
 pub struct Hotkeys {
     pub events: Receiver<Hotkey>,
+    overlay_key: u8,
+    benchmark_key: u8,
     #[cfg(windows)]
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[cfg(windows)]
@@ -28,6 +30,10 @@ fn virtual_key(function_key: u8) -> u32 {
 }
 
 impl Hotkeys {
+    pub fn keys(&self) -> (u8, u8) {
+        (self.overlay_key, self.benchmark_key)
+    }
+
     pub fn start(overlay: u8, benchmark: u8) -> Result<Self, String> {
         validate_keys(overlay, benchmark)?;
 
@@ -120,6 +126,8 @@ impl Hotkeys {
             match ready_rx.recv_timeout(Duration::from_secs(2)) {
                 Ok(Ok(())) => Ok(Self {
                     events,
+                    overlay_key: overlay,
+                    benchmark_key: benchmark,
                     stop,
                     worker: Some(worker),
                 }),

@@ -175,13 +175,36 @@ impl RustFpsApp {
             self.notice = "Select different hotkeys".into();
             return;
         }
+
+        // Release the current pair before registration, then restore it if the
+        // requested pair is unavailable. This avoids silently losing working shortcuts.
+        let previous_keys = self.hotkeys.as_ref().map(Hotkeys::keys);
         self.hotkeys = None;
+
         match Hotkeys::start(self.settings.overlay_key, self.settings.benchmark_key) {
-            Ok(h) => {
-                self.hotkeys = Some(h);
-                self.notice = "Hotkey registration requested".into();
+            Ok(hotkeys) => {
+                self.hotkeys = Some(hotkeys);
+                self.notice = "Global hotkeys registered".into();
             }
-            Err(e) => self.notice = e,
+            Err(error) => {
+                if let Some((overlay, benchmark)) = previous_keys {
+                    match Hotkeys::start(overlay, benchmark) {
+                        Ok(hotkeys) => {
+                            self.hotkeys = Some(hotkeys);
+                            self.settings.overlay_key = overlay;
+                            self.settings.benchmark_key = benchmark;
+                            self.notice = format!("{error}. Previous hotkeys restored.");
+                        }
+                        Err(restore_error) => {
+                            self.notice = format!(
+                                "{error}. Previous hotkeys could not be restored: {restore_error}"
+                            );
+                        }
+                    }
+                } else {
+                    self.notice = error;
+                }
+            }
         }
     }
     fn poll(&mut self) {
@@ -426,7 +449,7 @@ impl RustFpsApp {
                     ui.add(
                         egui::Slider::new(&mut self.settings.refresh_ms, 50..=1000)
                             .suffix(" ms")
-                            .clamp_to_range(true),
+                            .clamping(egui::SliderClamping::Always),
                     );
                 });
 

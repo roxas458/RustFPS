@@ -3,7 +3,9 @@ use eframe::egui;
 use rustfps::settings::Settings;
 
 pub fn show(ctx: &egui::Context, settings: &Settings, text: &str, detail: &str) {
+    let viewport_id = egui::ViewportId::from_hash_of("rustfps-overlay");
     if !settings.overlay {
+        ctx.send_viewport_cmd_to(viewport_id, egui::ViewportCommand::Close);
         return;
     }
     let font = settings.overlay_font;
@@ -24,7 +26,7 @@ pub fn show(ctx: &egui::Context, settings: &Settings, text: &str, detail: &str) 
         .with_window_level(egui::WindowLevel::AlwaysOnTop)
         .with_mouse_passthrough(true);
     ctx.show_viewport_immediate(
-        egui::ViewportId::from_hash_of("rustfps-overlay"),
+        viewport_id,
         builder,
         |ctx, class| {
             if class == egui::ViewportClass::Embedded {
@@ -38,7 +40,7 @@ pub fn show(ctx: &egui::Context, settings: &Settings, text: &str, detail: &str) 
                         .inner_margin(12.0)
                         .corner_radius(10.0)
                         .stroke(egui::Stroke::new(
-                            1.0,
+                            1.0_f32,
                             egui::Color32::from_rgba_unmultiplied(255, 255, 255, 55),
                         ))
                         .show(ui, |ui| {
