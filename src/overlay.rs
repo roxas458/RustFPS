@@ -26,29 +26,28 @@ pub fn show(ctx: &egui::Context, settings: &Settings, text: &str, detail: &str) 
         .with_window_level(egui::WindowLevel::AlwaysOnTop)
         .with_mouse_passthrough(true);
     ctx.show_viewport_immediate(viewport_id, builder, |ctx, class| {
-            if class == egui::ViewportClass::Embedded {
-                return;
-            }
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE.fill(egui::Color32::TRANSPARENT))
-                .show(ctx, |ui| {
-                    egui::Frame::NONE
-                        .fill(egui::Color32::from_rgba_unmultiplied(14, 20, 25, 170))
-                        .inner_margin(12.0)
-                        .corner_radius(10.0)
-                        .stroke(egui::Stroke::new(
-                            1.0_f32,
-                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 55),
-                        ))
-                        .show(ui, |ui| {
-                            ui.label(egui::RichText::new(text).size(font).strong().color(color));
-                            ui.label(
-                                egui::RichText::new(detail)
-                                    .size((font * 0.50).max(12.0))
-                                    .color(egui::Color32::WHITE),
-                            );
-                        });
-                });
-        },
-    );
+        if class == egui::ViewportClass::Embedded {
+            return;
+        }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(egui::Color32::TRANSPARENT))
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(egui::Color32::from_rgba_unmultiplied(14, 20, 25, 170))
+                    .inner_margin(12.0)
+                    .corner_radius(10.0)
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 55),
+                    ))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new(text).size(font).strong().color(color));
+                        ui.label(
+                            egui::RichText::new(detail)
+                                .size((font * 0.50).max(12.0))
+                                .color(egui::Color32::WHITE),
+                        );
+                    });
+            });
+    });
 }
