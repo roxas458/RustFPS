@@ -162,9 +162,7 @@ impl Drop for Hotkeys {
     fn drop(&mut self) {
         #[cfg(windows)]
         {
-            use windows_sys::Win32::UI::WindowsAndMessaging::{
-                PostThreadMessageW, WM_QUIT,
-            };
+            use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
             unsafe {
                 PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
             }
