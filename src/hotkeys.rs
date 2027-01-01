@@ -53,8 +53,7 @@ impl Hotkeys {
                         RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
                     },
                     WindowsAndMessaging::{
-                        GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE, WM_HOTKEY,
-                        WM_QUIT,
+                        GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY,
                     },
                 },
             };

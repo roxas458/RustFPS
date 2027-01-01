@@ -287,10 +287,17 @@ mod tests {
 
     #[test]
     fn legacy_application_default_migrates_to_display_fps_but_v2_choice_is_preserved() {
-        let legacy = Settings::decode("backend=application\\n");
+        let legacy = Settings::decode(
+            r#"backend=application
+"#,
+        );
         assert_eq!(legacy.backend, Backend::NativeFlip);
 
-        let explicit_v2 = Settings::decode("schema=2\\nbackend=application\\n");
+        let explicit_v2 = Settings::decode(
+            r#"schema=2
+backend=application
+"#,
+        );
         assert_eq!(explicit_v2.backend, Backend::NativeApplication);
     }
 
