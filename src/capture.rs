@@ -14,14 +14,14 @@ impl Backend {
     pub fn label(self) -> &'static str {
         match self {
             Self::NativeApplication => "Native ETW · application Present (experimental)",
-            Self::NativeFlip => "Native ETW · direct hardware flip (experimental)",
+            Self::NativeFlip => "Native ETW · displayed frames (direct flip; limited paths)",
             Self::PresentMon => "PresentMon · display changes",
         }
     }
     pub fn metric(self) -> &'static str {
         match self {
             Self::NativeApplication => "Present FPS",
-            Self::NativeFlip => "Direct-flip FPS",
+            Self::NativeFlip => "Display FPS",
             Self::PresentMon => "Display FPS",
         }
     }

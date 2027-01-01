@@ -1,5 +1,6 @@
 //! Register explicit system hotkeys; no general keyboard capture.
 use std::sync::mpsc::Receiver;
+
 #[derive(Debug)]
 pub enum Hotkey {
     Overlay,
@@ -12,10 +13,11 @@ pub struct Hotkeys {
     overlay_key: u8,
     benchmark_key: u8,
     #[cfg(windows)]
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread_id: u32,
     #[cfg(windows)]
     worker: Option<std::thread::JoinHandle<()>>,
 }
+
 fn validate_keys(overlay: u8, benchmark: u8) -> Result<(), String> {
     if overlay == benchmark || !(1..=11).contains(&overlay) || !(1..=11).contains(&benchmark) {
         Err("Choose two different F1–F11 hotkeys".into())
@@ -43,36 +45,33 @@ impl Hotkeys {
         }
         #[cfg(windows)]
         {
-            use std::{
-                sync::{
-                    atomic::{AtomicBool, Ordering},
-                    mpsc, Arc,
+            use std::{ptr::null_mut, sync::mpsc, thread};
+            use windows_sys::Win32::{
+                System::Threading::GetCurrentThreadId,
+                UI::{
+                    Input::KeyboardAndMouse::{
+                        RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+                    },
+                    WindowsAndMessaging::{
+                        GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE,
+                        WM_HOTKEY, WM_QUIT,
+                    },
                 },
-                thread,
-                time::Duration,
-            };
-            use windows_sys::Win32::UI::{
-                Input::KeyboardAndMouse::{
-                    RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
-                },
-                WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY},
             };
 
-            let stop = Arc::new(AtomicBool::new(false));
-            let flag = stop.clone();
-            let (tx, events) = mpsc::sync_channel(32);
-            let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
-
+            let (sender, events) = mpsc::sync_channel(32);
+            let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<u32, String>>(1);
             let worker = thread::Builder::new()
                 .name("rustfps-hotkeys".into())
                 .spawn(move || unsafe {
                     let mut msg: MSG = std::mem::zeroed();
-                    let hwnd = std::ptr::null_mut();
-                    // Creating the queue on this thread is required before RegisterHotKey.
-                    PeekMessageW(&mut msg, hwnd, 0, 0, 0);
+                    let hwnd = null_mut();
+                    PeekMessageW(&mut msg, hwnd, 0, 0, PM_NOREMOVE);
+                    let thread_id = GetCurrentThreadId();
                     let modifiers = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
                     let overlay_id = 1;
                     let benchmark_id = 2;
+
                     let overlay_ok =
                         RegisterHotKey(hwnd, overlay_id, modifiers, virtual_key(overlay)) != 0;
                     let benchmark_ok =
@@ -86,36 +85,41 @@ impl Hotkeys {
                             UnregisterHotKey(hwnd, benchmark_id);
                         }
                         let message = match (overlay_ok, benchmark_ok) {
-                            (false, false) => {
-                                "Both Ctrl+Shift+F hotkeys are unavailable".to_string()
-                            }
-                            (false, true) => {
-                                "Ctrl+Shift+F overlay hotkey is already in use".to_string()
-                            }
-                            (true, false) => {
-                                "Ctrl+Shift+F benchmark hotkey is already in use".to_string()
-                            }
+                            (false, false) => "Both Ctrl+Shift+F hotkeys are unavailable".to_string(),
+                            (false, true) => "Ctrl+Shift+F overlay hotkey is already in use".to_string(),
+                            (true, false) => "Ctrl+Shift+F benchmark hotkey is already in use".to_string(),
                             (true, true) => unreachable!(),
                         };
                         let _ = ready_tx.send(Err(message));
                         return;
                     }
 
-                    if ready_tx.send(Ok(())).is_err() {
+                    if ready_tx.send(Ok(thread_id)).is_err() {
                         UnregisterHotKey(hwnd, overlay_id);
                         UnregisterHotKey(hwnd, benchmark_id);
                         return;
                     }
 
-                    while !flag.load(Ordering::Acquire) {
-                        while PeekMessageW(&mut msg, hwnd, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) != 0 {
+                    // Block in the Windows message queue instead of waking every 20 ms.
+                    loop {
+                        let result = GetMessageW(&mut msg, hwnd, 0, 0);
+                        if result == 0 {
+                            break;
+                        }
+                        if result < 0 {
+                            let _ = sender.try_send(Hotkey::Error(format!(
+                                "GetMessageW failed ({})",
+                                windows_sys::Win32::Foundation::GetLastError()
+                            )));
+                            break;
+                        }
+                        if msg.message == WM_HOTKEY {
                             if msg.wParam == overlay_id as usize {
-                                let _ = tx.try_send(Hotkey::Overlay);
+                                let _ = sender.try_send(Hotkey::Overlay);
                             } else if msg.wParam == benchmark_id as usize {
-                                let _ = tx.try_send(Hotkey::Benchmark);
+                                let _ = sender.try_send(Hotkey::Benchmark);
                             }
                         }
-                        thread::sleep(Duration::from_millis(20));
                     }
 
                     UnregisterHotKey(hwnd, overlay_id);
@@ -123,35 +127,38 @@ impl Hotkeys {
                 })
                 .map_err(|error| error.to_string())?;
 
-            match ready_rx.recv_timeout(Duration::from_secs(2)) {
-                Ok(Ok(())) => Ok(Self {
-                    events,
-                    overlay_key: overlay,
-                    benchmark_key: benchmark,
-                    stop,
-                    worker: Some(worker),
-                }),
+            let thread_id = match ready_rx.recv() {
+                Ok(Ok(thread_id)) => thread_id,
                 Ok(Err(message)) => {
                     let _ = worker.join();
-                    Err(message)
+                    return Err(message);
                 }
                 Err(error) => {
-                    stop.store(true, Ordering::Release);
-                    worker.thread().unpark();
                     let _ = worker.join();
-                    Err(format!("Global hotkey registration timed out: {error}"))
+                    return Err(format!("Global hotkey worker stopped during startup: {error}"));
                 }
-            }
+            };
+
+            Ok(Self {
+                events,
+                overlay_key: overlay,
+                benchmark_key: benchmark,
+                thread_id,
+                worker: Some(worker),
+            })
         }
     }
 }
+
 impl Drop for Hotkeys {
     fn drop(&mut self) {
         #[cfg(windows)]
         {
-            self.stop.store(true, std::sync::atomic::Ordering::Release);
-            if let Some(t) = self.worker.take() {
-                let _ = t.join();
+            unsafe {
+                PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
+            }
+            if let Some(worker) = self.worker.take() {
+                let _ = worker.join();
             }
         }
     }

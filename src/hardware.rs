@@ -36,7 +36,7 @@ impl HardwareMonitor {
                 #[cfg(windows)]
                 let gpu = windows_gpu::GpuCounters::open();
                 while !flag.load(Ordering::Acquire) {
-                    thread::park_timeout(Duration::from_secs(1));
+                    thread::park_timeout(Duration::from_secs(2));
                     if flag.load(Ordering::Acquire) {
                         break;
                     }

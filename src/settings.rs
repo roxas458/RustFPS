@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
+use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -17,6 +18,8 @@ pub struct Settings {
     pub overlay_y: f32,
     pub overlay_font: f32,
     pub overlay_rgb: [u8; 3],
+    pub overlay_opacity: u8,
+    pub overlay_show_stats: bool,
     pub overlay_key: u8,
     pub benchmark_key: u8,
     pub benchmark_secs: u64,
@@ -30,15 +33,17 @@ impl Default for Settings {
             .and_then(|p| p.parent().map(|dir| dir.join("PresentMon.exe")))
             .unwrap_or_else(|| "PresentMon.exe".into());
         Self {
-            backend: Backend::NativeApplication,
+            backend: Backend::NativeFlip,
             presentmon: presentmon.to_string_lossy().into(),
             dark: true,
-            refresh_ms: 250,
+            refresh_ms: 300,
             overlay: false,
             overlay_x: 24.0,
             overlay_y: 24.0,
             overlay_font: 26.0,
             overlay_rgb: [102, 235, 169],
+            overlay_opacity: 190,
+            overlay_show_stats: true,
             overlay_key: 8,
             benchmark_key: 9,
             benchmark_secs: 60,
@@ -56,6 +61,27 @@ impl Settings {
             .unwrap_or_else(std::env::temp_dir);
         dir.join("RustFPS").join("settings-v1.txt")
     }
+    pub fn fingerprint(&self) -> u64 {
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        self.backend.key().hash(&mut hash);
+        self.presentmon.hash(&mut hash);
+        self.dark.hash(&mut hash);
+        self.refresh_ms.hash(&mut hash);
+        self.overlay.hash(&mut hash);
+        self.overlay_x.to_bits().hash(&mut hash);
+        self.overlay_y.to_bits().hash(&mut hash);
+        self.overlay_font.to_bits().hash(&mut hash);
+        self.overlay_rgb.hash(&mut hash);
+        self.overlay_opacity.hash(&mut hash);
+        self.overlay_show_stats.hash(&mut hash);
+        self.overlay_key.hash(&mut hash);
+        self.benchmark_key.hash(&mut hash);
+        self.benchmark_secs.hash(&mut hash);
+        self.export_path.hash(&mut hash);
+        self.benchmark_path.hash(&mut hash);
+        hash.finish()
+    }
+
     pub fn load() -> io::Result<Self> {
         match fs::read_to_string(Self::path()) {
             Ok(text) => Ok(Self::decode(&text)),
@@ -96,7 +122,27 @@ impl Settings {
         Ok(())
     }
     fn encode(&self) -> String {
-        format!("backend={}\npresentmon={}\ndark={}\nrefresh_ms={}\noverlay={}\nx={}\ny={}\nfont={}\nrgb={},{},{}\noverlay_key={}\nbenchmark_key={}\nbenchmark_secs={}\nexport_path={}\nbenchmark_path={}\n", self.backend.key(), clean(&self.presentmon), self.dark, self.refresh_ms, self.overlay, self.overlay_x, self.overlay_y, self.overlay_font, self.overlay_rgb[0], self.overlay_rgb[1], self.overlay_rgb[2], self.overlay_key, self.benchmark_key, self.benchmark_secs, clean(&self.export_path), clean(&self.benchmark_path))
+        format!(
+            "backend={}\npresentmon={}\ndark={}\nrefresh_ms={}\noverlay={}\nx={}\ny={}\nfont={}\nrgb={},{},{}\nopacity={}\noverlay_stats={}\noverlay_key={}\nbenchmark_key={}\nbenchmark_secs={}\nexport_path={}\nbenchmark_path={}\n",
+            self.backend.key(),
+            clean(&self.presentmon),
+            self.dark,
+            self.refresh_ms,
+            self.overlay,
+            self.overlay_x,
+            self.overlay_y,
+            self.overlay_font,
+            self.overlay_rgb[0],
+            self.overlay_rgb[1],
+            self.overlay_rgb[2],
+            self.overlay_opacity,
+            self.overlay_show_stats,
+            self.overlay_key,
+            self.benchmark_key,
+            self.benchmark_secs,
+            clean(&self.export_path),
+            clean(&self.benchmark_path)
+        )
     }
     fn decode(text: &str) -> Self {
         let mut s = Self::default();
@@ -119,6 +165,12 @@ impl Settings {
                 "x" => s.overlay_x = finite(value, s.overlay_x, -10000.0, 10000.0),
                 "y" => s.overlay_y = finite(value, s.overlay_y, -10000.0, 10000.0),
                 "font" => s.overlay_font = finite(value, s.overlay_font, 14.0, 48.0),
+                "opacity" => {
+                    s.overlay_opacity = value.parse::<u8>().unwrap_or(s.overlay_opacity).clamp(80, 245)
+                }
+                "overlay_stats" => {
+                    s.overlay_show_stats = value.parse().unwrap_or(s.overlay_show_stats)
+                }
                 "rgb" => {
                     let values: Vec<_> = value
                         .split(',')
