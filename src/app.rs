@@ -16,6 +16,14 @@ use std::{
 };
 use sysinfo::System;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    Live,
+    Benchmark,
+    Hardware,
+    Overlay,
+}
+
 pub struct RustFpsApp {
     system: System,
     processes: Vec<GameProcess>,
@@ -39,6 +47,9 @@ pub struct RustFpsApp {
     benchmark: Option<Benchmark>,
     summary: Option<ResultSummary>,
     filter: String,
+    page: Page,
+    applied_dark: Option<bool>,
+    last_settings_fingerprint: u64,
 }
 impl Default for RustFpsApp {
     fn default() -> Self {
@@ -48,6 +59,7 @@ impl Default for RustFpsApp {
             Ok(s) => (s, String::new()),
             Err(e) => (Settings::default(), format!("Settings load failed: {e}")),
         };
+        let last_settings_fingerprint = settings.fingerprint();
         let hotkeys = match Hotkeys::start(settings.overlay_key, settings.benchmark_key) {
             Ok(h) => Some(h),
             Err(e) => {
@@ -79,6 +91,9 @@ impl Default for RustFpsApp {
             benchmark: None,
             summary: None,
             filter: String::new(),
+            page: Page::Live,
+            applied_dark: None,
+            last_settings_fingerprint,
         }
     }
 }
@@ -126,6 +141,12 @@ impl RustFpsApp {
     }
     fn scan(&mut self) {
         self.processes = processes::enumerate(&mut self.system);
+        if self
+            .selected_pid
+            .is_some_and(|pid| !self.processes.iter().any(|process| process.pid == pid))
+        {
+            self.selected_pid = None;
+        }
         self.last_scan = Instant::now();
     }
     fn start_benchmark(&mut self) {
@@ -447,7 +468,7 @@ impl RustFpsApp {
                     ui.checkbox(&mut self.settings.overlay, "FPS overlay");
                     ui.label("UI refresh");
                     ui.add(
-                        egui::Slider::new(&mut self.settings.refresh_ms, 50..=1000)
+                        egui::Slider::new(&mut self.settings.refresh_ms, 100..=1000)
                             .suffix(" ms")
                             .clamping(egui::SliderClamping::Always),
                     );
@@ -471,6 +492,28 @@ impl RustFpsApp {
                 }
             });
     }
+    fn navigation(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::group(ui.style())
+            .inner_margin(6.0)
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (page, label) in [
+                        (Page::Live, "LIVE MONITOR"),
+                        (Page::Benchmark, "BENCHMARK"),
+                        (Page::Hardware, "HARDWARE"),
+                        (Page::Overlay, "OVERLAY & SETTINGS"),
+                    ] {
+                        if ui
+                            .selectable_label(self.page == page, egui::RichText::new(label).strong())
+                            .clicked()
+                        {
+                            self.page = page;
+                        }
+                    }
+                });
+            });
+    }
+
     fn measurements(&mut self, ui: &mut egui::Ui) {
         let metric_backend = if self.stats.is_empty() {
             self.settings.backend
@@ -660,15 +703,24 @@ impl RustFpsApp {
             }
         });
         ui.horizontal(|ui| {
-            ui.add(egui::Slider::new(&mut self.settings.overlay_font, 14.0..=48.0).text("Font"));
+            ui.add(egui::Slider::new(&mut self.settings.overlay_font, 14.0..=48.0).text("Font size"));
             ui.color_edit_button_srgb(&mut self.settings.overlay_rgb);
         });
         ui.horizontal(|ui| {
+            ui.add(
+                egui::Slider::new(&mut self.settings.overlay_opacity, 80..=245)
+                    .text("Background opacity"),
+            );
+            ui.checkbox(&mut self.settings.overlay_show_stats, "Show details");
+        });
+        ui.horizontal(|ui| {
             ui.label("Ctrl+Shift+F");
+            ui.label("F");
             ui.add(egui::DragValue::new(&mut self.settings.overlay_key).range(1..=11));
             ui.label("Overlay");
             ui.separator();
             ui.label("Ctrl+Shift+F");
+            ui.label("F");
             ui.add(egui::DragValue::new(&mut self.settings.benchmark_key).range(1..=11));
             ui.label("Benchmark");
             if ui.button("Apply hotkeys").clicked() {
@@ -683,61 +735,91 @@ impl RustFpsApp {
 }
 impl eframe::App for RustFpsApp {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        let previous = self.settings.clone();
         self.poll();
-        let mut visuals = if self.settings.dark {
-            egui::Visuals::dark()
-        } else {
-            egui::Visuals::light()
-        };
-        visuals.selection.bg_fill = egui::Color32::from_rgb(55, 155, 125);
-        visuals.hyperlink_color = egui::Color32::from_rgb(85, 180, 155);
-        ctx.set_visuals(visuals);
 
-        let mut style = (*ctx.style()).clone();
-        style.spacing.item_spacing = egui::vec2(10.0, 10.0);
-        style.spacing.button_padding = egui::vec2(12.0, 7.0);
-        ctx.set_style(style);
+        // Style and visual meshes are rebuilt only when the theme actually changes.
+        if self.applied_dark != Some(self.settings.dark) {
+            let mut visuals = if self.settings.dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            };
+            visuals.selection.bg_fill = egui::Color32::from_rgb(55, 155, 125);
+            visuals.hyperlink_color = egui::Color32::from_rgb(85, 180, 155);
+            ctx.set_visuals(visuals);
+
+            let mut style = (*ctx.style()).clone();
+            style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+            style.spacing.button_padding = egui::vec2(12.0, 7.0);
+            ctx.set_style(style);
+            self.applied_dark = Some(self.settings.dark);
+        }
 
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.top(ui);
-                ui.add_space(2.0);
-                egui::Frame::group(ui.style())
-                    .inner_margin(12.0)
-                    .show(ui, |ui| self.measurements(ui));
-                egui::Frame::group(ui.style())
-                    .inner_margin(12.0)
-                    .show(ui, |ui| self.hardware(ui));
-                egui::Frame::group(ui.style())
-                    .inner_margin(12.0)
-                    .show(ui, |ui| self.benchmark_ui(ui));
-                egui::Frame::group(ui.style())
-                    .inner_margin(12.0)
-                    .show(ui, |ui| self.overlay_settings(ui));
+                self.navigation(ui);
+                ui.add_space(4.0);
+                match self.page {
+                    Page::Live => {
+                        egui::Frame::group(ui.style())
+                            .inner_margin(14.0)
+                            .show(ui, |ui| self.measurements(ui));
+                    }
+                    Page::Benchmark => {
+                        egui::Frame::group(ui.style())
+                            .inner_margin(14.0)
+                            .show(ui, |ui| self.benchmark_ui(ui));
+                    }
+                    Page::Hardware => {
+                        egui::Frame::group(ui.style())
+                            .inner_margin(14.0)
+                            .show(ui, |ui| {
+                                self.hardware(ui);
+                                ui.separator();
+                                ui.label("System-wide readings. CPU and memory refresh every two seconds; GPU counters are supplied by Windows PDH when available.");
+                                ui.label("Per-process GPU utilization and temperatures need vendor-specific telemetry providers. Unsupported counters stay blank rather than being estimated.");
+                            });
+                    }
+                    Page::Overlay => {
+                        egui::Frame::group(ui.style())
+                            .inner_margin(14.0)
+                            .show(ui, |ui| self.overlay_settings(ui));
+                    }
+                }
             });
         });
-        let display = if self.fresh() {
-            format!("{} FPS", fmt(self.stats.latest_fps()))
-        } else {
-            "— FPS".into()
-        };
+
+        let fresh = self.fresh();
         let overlay_backend = if self.capture.is_some() || !self.stats.is_empty() {
             self.stats_backend
         } else {
             self.settings.backend
         };
-        let detail = format!(
-            "{} · {} ms",
-            overlay_backend.metric(),
-            if self.fresh() {
-                fmt(self.stats.latest_frametime())
+        let overlay_data = crate::overlay::OverlayData {
+            fps: if fresh { self.stats.latest_fps() } else { None },
+            average_fps: if fresh { self.stats.average_fps() } else { None },
+            frametime_ms: if fresh {
+                self.stats.latest_frametime()
             } else {
-                "—".into()
-            }
-        );
-        crate::overlay::show(ctx, &self.settings, &display, &detail);
-        if previous != self.settings {
+                None
+            },
+            minimum_fps: if fresh { self.stats.min_fps() } else { None },
+            metric: overlay_backend.metric(),
+            state: if self.capture.is_none() {
+                "IDLE"
+            } else if fresh {
+                "LIVE"
+            } else {
+                "WAITING"
+            },
+        };
+        crate::overlay::show(ctx, &self.settings, &overlay_data);
+
+        // Hash primitive/string values instead of allocating Settings::clone() every UI tick.
+        let fingerprint = self.settings.fingerprint();
+        if fingerprint != self.last_settings_fingerprint {
+            self.last_settings_fingerprint = fingerprint;
             self.last_settings_change = Instant::now();
         }
         if self.saved != self.settings
@@ -745,10 +827,30 @@ impl eframe::App for RustFpsApp {
         {
             self.save_settings();
         }
-        ctx.request_repaint_after(Duration::from_millis(self.settings.refresh_ms));
+
+        // The overlay is smooth while active; idle monitoring backs off to reduce wakeups.
+        let repaint = if self.capture.is_some() && self.settings.overlay {
+            Duration::from_millis(33)
+        } else if self.capture.is_some() {
+            Duration::from_millis(self.settings.refresh_ms.clamp(100, 1000))
+        } else {
+            Duration::from_millis(500)
+        };
+        ctx.request_repaint_after(repaint);
     }
-    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        [0.0, 0.0, 0.0, 0.0]
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.settings.dark {
+            [0.025, 0.035, 0.05, 1.0]
+        } else {
+            let color = visuals.panel_fill;
+            [
+                f32::from(color.r()) / 255.0,
+                f32::from(color.g()) / 255.0,
+                f32::from(color.b()) / 255.0,
+                1.0,
+            ]
+        }
     }
 }
 impl Drop for RustFpsApp {
