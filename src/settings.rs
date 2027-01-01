@@ -1,11 +1,11 @@
 use crate::capture::Backend;
+use std::hash::{Hash, Hasher};
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
-use std::hash::{Hash, Hasher};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
