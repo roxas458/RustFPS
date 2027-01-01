@@ -40,8 +40,7 @@ impl Hotkeys {
             use std::{
                 sync::{
                     atomic::{AtomicBool, Ordering},
-                    mpsc,
-                    Arc,
+                    mpsc, Arc,
                 },
                 thread,
                 time::Duration,
@@ -68,18 +67,10 @@ impl Hotkeys {
                     let modifiers = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
                     let overlay_id = 1;
                     let benchmark_id = 2;
-                    let overlay_ok = RegisterHotKey(
-                        hwnd,
-                        overlay_id,
-                        modifiers,
-                        virtual_key(overlay),
-                    ) != 0;
-                    let benchmark_ok = RegisterHotKey(
-                        hwnd,
-                        benchmark_id,
-                        modifiers,
-                        virtual_key(benchmark),
-                    ) != 0;
+                    let overlay_ok =
+                        RegisterHotKey(hwnd, overlay_id, modifiers, virtual_key(overlay)) != 0;
+                    let benchmark_ok =
+                        RegisterHotKey(hwnd, benchmark_id, modifiers, virtual_key(benchmark)) != 0;
 
                     if !overlay_ok || !benchmark_ok {
                         if overlay_ok {
@@ -89,9 +80,15 @@ impl Hotkeys {
                             UnregisterHotKey(hwnd, benchmark_id);
                         }
                         let message = match (overlay_ok, benchmark_ok) {
-                            (false, false) => "Both Ctrl+Shift+F hotkeys are unavailable".to_string(),
-                            (false, true) => "Ctrl+Shift+F overlay hotkey is already in use".to_string(),
-                            (true, false) => "Ctrl+Shift+F benchmark hotkey is already in use".to_string(),
+                            (false, false) => {
+                                "Both Ctrl+Shift+F hotkeys are unavailable".to_string()
+                            }
+                            (false, true) => {
+                                "Ctrl+Shift+F overlay hotkey is already in use".to_string()
+                            }
+                            (true, false) => {
+                                "Ctrl+Shift+F benchmark hotkey is already in use".to_string()
+                            }
                             (true, true) => unreachable!(),
                         };
                         let _ = ready_tx.send(Err(message));

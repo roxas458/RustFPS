@@ -1,5 +1,10 @@
 use crate::capture::Backend;
-use std::{fs::{self, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -69,13 +74,13 @@ impl Settings {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_nanos();
-        let temp = path.with_file_name(format!(
-            "settings-{}-{nonce}.tmp",
-            std::process::id()
-        ));
+        let temp = path.with_file_name(format!("settings-{}-{nonce}.tmp", std::process::id()));
 
         let write_result = (|| {
-            let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)?;
             file.write_all(self.encode().as_bytes())?;
             file.sync_all()
         })();
@@ -154,7 +159,11 @@ fn atomic_replace(temp: &Path, destination: &Path) -> io::Result<()> {
     };
 
     let source: Vec<u16> = temp.as_os_str().encode_wide().chain(Some(0)).collect();
-    let target: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    let target: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
     let result = unsafe {
         MoveFileExW(
             source.as_ptr(),

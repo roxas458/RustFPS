@@ -37,7 +37,10 @@ pub fn show(ctx: &egui::Context, settings: &Settings, text: &str, detail: &str) 
                         .fill(egui::Color32::from_rgba_unmultiplied(14, 20, 25, 170))
                         .inner_margin(12.0)
                         .corner_radius(10.0)
-                        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 55)))
+                        .stroke(egui::Stroke::new(
+                            1.0,
+                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 55),
+                        ))
                         .show(ui, |ui| {
                             ui.label(egui::RichText::new(text).size(font).strong().color(color));
                             ui.label(

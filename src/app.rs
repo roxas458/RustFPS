@@ -281,15 +281,9 @@ impl RustFpsApp {
         if self.last_scan.elapsed() >= Duration::from_secs(3) {
             self.scan();
             if let Some(target) = &self.target {
-                if !self
-                    .processes
-                    .iter()
-                    .any(|p| {
-                        p.pid == target.pid
-                            && p.started_at == target.started_at
-                            && p.exe == target.exe
-                    })
-                {
+                if !self.processes.iter().any(|p| {
+                    p.pid == target.pid && p.started_at == target.started_at && p.exe == target.exe
+                }) {
                     self.stop("Target process ended or PID was reused");
                 }
             }
@@ -372,7 +366,11 @@ impl RustFpsApp {
                                 for process in &self.processes {
                                     if process.name.to_ascii_lowercase().contains(&filter)
                                         || process.pid.to_string().contains(&filter)
-                                        || process.exe.to_string_lossy().to_ascii_lowercase().contains(&filter)
+                                        || process
+                                            .exe
+                                            .to_string_lossy()
+                                            .to_ascii_lowercase()
+                                            .contains(&filter)
                                     {
                                         ui.selectable_value(
                                             &mut self.selected_pid,
@@ -443,9 +441,10 @@ impl RustFpsApp {
                     );
                 }
                 if !self.notice.is_empty() {
-                    ui.label(egui::RichText::new(&self.notice).color(
-                        egui::Color32::from_rgb(225, 170, 85),
-                    ));
+                    ui.label(
+                        egui::RichText::new(&self.notice)
+                            .color(egui::Color32::from_rgb(225, 170, 85)),
+                    );
                 }
             });
     }
