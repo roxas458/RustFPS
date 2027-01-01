@@ -103,9 +103,9 @@ impl Hotkeys {
 
                     while !flag.load(Ordering::Acquire) {
                         while PeekMessageW(&mut msg, hwnd, WM_HOTKEY, WM_HOTKEY, PM_REMOVE) != 0 {
-                            if msg.wParam == overlay_id {
+                            if msg.wParam == overlay_id as usize {
                                 let _ = tx.try_send(Hotkey::Overlay);
-                            } else if msg.wParam == benchmark_id {
+                            } else if msg.wParam == benchmark_id as usize {
                                 let _ = tx.try_send(Hotkey::Benchmark);
                             }
                         }
