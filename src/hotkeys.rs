@@ -53,8 +53,8 @@ impl Hotkeys {
                         RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
                     },
                     WindowsAndMessaging::{
-                        GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE,
-                        WM_HOTKEY, WM_QUIT,
+                        GetMessageW, PeekMessageW, PostThreadMessageW, MSG, PM_NOREMOVE, WM_HOTKEY,
+                        WM_QUIT,
                     },
                 },
             };
@@ -85,9 +85,15 @@ impl Hotkeys {
                             UnregisterHotKey(hwnd, benchmark_id);
                         }
                         let message = match (overlay_ok, benchmark_ok) {
-                            (false, false) => "Both Ctrl+Shift+F hotkeys are unavailable".to_string(),
-                            (false, true) => "Ctrl+Shift+F overlay hotkey is already in use".to_string(),
-                            (true, false) => "Ctrl+Shift+F benchmark hotkey is already in use".to_string(),
+                            (false, false) => {
+                                "Both Ctrl+Shift+F hotkeys are unavailable".to_string()
+                            }
+                            (false, true) => {
+                                "Ctrl+Shift+F overlay hotkey is already in use".to_string()
+                            }
+                            (true, false) => {
+                                "Ctrl+Shift+F benchmark hotkey is already in use".to_string()
+                            }
                             (true, true) => unreachable!(),
                         };
                         let _ = ready_tx.send(Err(message));
@@ -135,7 +141,9 @@ impl Hotkeys {
                 }
                 Err(error) => {
                     let _ = worker.join();
-                    return Err(format!("Global hotkey worker stopped during startup: {error}"));
+                    return Err(format!(
+                        "Global hotkey worker stopped during startup: {error}"
+                    ));
                 }
             };
 

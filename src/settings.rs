@@ -166,7 +166,10 @@ impl Settings {
                 "y" => s.overlay_y = finite(value, s.overlay_y, -10000.0, 10000.0),
                 "font" => s.overlay_font = finite(value, s.overlay_font, 14.0, 48.0),
                 "opacity" => {
-                    s.overlay_opacity = value.parse::<u8>().unwrap_or(s.overlay_opacity).clamp(80, 245)
+                    s.overlay_opacity = value
+                        .parse::<u8>()
+                        .unwrap_or(s.overlay_opacity)
+                        .clamp(80, 245)
                 }
                 "overlay_stats" => {
                     s.overlay_show_stats = value.parse().unwrap_or(s.overlay_show_stats)
