@@ -273,6 +273,21 @@ mod tests {
     }
 
     #[test]
+    fn settings_fingerprint_tracks_persisted_overlay_options() {
+        let original = Settings::default();
+        let unchanged = original.clone();
+        assert_eq!(original.fingerprint(), unchanged.fingerprint());
+
+        let mut changed = original.clone();
+        changed.overlay_opacity = changed.overlay_opacity.saturating_sub(1);
+        assert_ne!(original.fingerprint(), changed.fingerprint());
+
+        let mut changed = original.clone();
+        changed.overlay_show_stats = !changed.overlay_show_stats;
+        assert_ne!(original.fingerprint(), changed.fingerprint());
+    }
+
+    #[test]
     fn roundtrip_and_validate() {
         let s = Settings::default();
         assert_eq!(Settings::decode(&s.encode()), s);
