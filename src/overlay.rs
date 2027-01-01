@@ -25,10 +25,7 @@ pub fn show(ctx: &egui::Context, settings: &Settings, text: &str, detail: &str) 
         .with_active(false)
         .with_window_level(egui::WindowLevel::AlwaysOnTop)
         .with_mouse_passthrough(true);
-    ctx.show_viewport_immediate(
-        viewport_id,
-        builder,
-        |ctx, class| {
+    ctx.show_viewport_immediate(viewport_id, builder, |ctx, class| {
             if class == egui::ViewportClass::Embedded {
                 return;
             }
