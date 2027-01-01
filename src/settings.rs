@@ -84,7 +84,15 @@ impl Settings {
 
     pub fn load() -> io::Result<Self> {
         match fs::read_to_string(Self::path()) {
-            Ok(text) => Ok(Self::decode(&text)),
+            Ok(text) => {
+                let settings = Self::decode(&text);
+                // Upgrade existing v1 settings in place so the new Display FPS default
+                // is applied once. Explicit backend choices in schema v2 are preserved.
+                if !text.lines().any(|line| line == "schema=2") {
+                    settings.save()?;
+                }
+                Ok(settings)
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e),
         }
@@ -123,7 +131,7 @@ impl Settings {
     }
     fn encode(&self) -> String {
         format!(
-            "backend={}\npresentmon={}\ndark={}\nrefresh_ms={}\noverlay={}\nx={}\ny={}\nfont={}\nrgb={},{},{}\nopacity={}\noverlay_stats={}\noverlay_key={}\nbenchmark_key={}\nbenchmark_secs={}\nexport_path={}\nbenchmark_path={}\n",
+            "schema=2\nbackend={}\npresentmon={}\ndark={}\nrefresh_ms={}\noverlay={}\nx={}\ny={}\nfont={}\nrgb={},{},{}\nopacity={}\noverlay_stats={}\noverlay_key={}\nbenchmark_key={}\nbenchmark_secs={}\nexport_path={}\nbenchmark_path={}\n",
             self.backend.key(),
             clean(&self.presentmon),
             self.dark,
@@ -146,11 +154,13 @@ impl Settings {
     }
     fn decode(text: &str) -> Self {
         let mut s = Self::default();
+        let mut schema = 1u32;
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
             match key {
+                "schema" => schema = value.parse().unwrap_or(1),
                 "backend" => {
                     if let Some(b) = Backend::parse(value) {
                         s.backend = b;
@@ -199,6 +209,9 @@ impl Settings {
                 "benchmark_path" => s.benchmark_path = value.into(),
                 _ => {}
             }
+        }
+        if schema < 2 && s.backend == Backend::NativeApplication {
+            s.backend = Backend::NativeFlip;
         }
         if s.overlay_key == s.benchmark_key {
             s.benchmark_key = if s.overlay_key == 9 { 8 } else { 9 };
@@ -270,6 +283,15 @@ mod tests {
         assert_eq!(fs::read_to_string(&destination).unwrap(), "new settings");
         assert!(!temp.exists());
         let _ = fs::remove_file(destination);
+    }
+
+    #[test]
+    fn legacy_application_default_migrates_to_display_fps_but_v2_choice_is_preserved() {
+        let legacy = Settings::decode("backend=application\\n");
+        assert_eq!(legacy.backend, Backend::NativeFlip);
+
+        let explicit_v2 = Settings::decode("schema=2\\nbackend=application\\n");
+        assert_eq!(explicit_v2.backend, Backend::NativeApplication);
     }
 
     #[test]
