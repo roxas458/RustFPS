@@ -1,0 +1,31 @@
+name: Windows x64
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Unit and integration tests
+        run: cargo test --all-targets --locked
+      - name: Live ETW session lifecycle smoke test
+        continue-on-error: true
+        timeout-minutes: 2
+        run: cargo test --lib --locked owned_native_session_start_stop -- --ignored --nocapture
+      - name: Build Windows x64
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustFPS-0.2.0-Windows-x64
+          path: target/x86_64-pc-windows-msvc/release/rustfps.exe
+          if-no-files-found: error
