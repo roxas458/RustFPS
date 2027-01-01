@@ -284,7 +284,11 @@ impl RustFpsApp {
                 if !self
                     .processes
                     .iter()
-                    .any(|p| p.pid == target.pid && p.started_at == target.started_at)
+                    .any(|p| {
+                        p.pid == target.pid
+                            && p.started_at == target.started_at
+                            && p.exe == target.exe
+                    })
                 {
                     self.stop("Target process ended or PID was reused");
                 }
@@ -320,95 +324,130 @@ impl RustFpsApp {
         };
     }
     fn top(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.heading(format!("RustFPS {}", env!("CARGO_PKG_VERSION")));
-            ui.label(egui::RichText::new("Performance monitor").weak());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.checkbox(&mut self.settings.dark, "Dark");
-            });
-        });
-        ui.separator();
-        ui.add_enabled_ui(self.capture.is_none(), |ui| {
-            ui.horizontal(|ui| {
-                ui.label("Target");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text("Filter processes")
-                        .desired_width(145.0),
-                );
-                let selected = self
-                    .processes
-                    .iter()
-                    .find(|p| Some(p.pid) == self.selected_pid)
-                    .map(|p| format!("{} ({})", p.name, p.pid))
-                    .unwrap_or_else(|| "Choose process".into());
-                egui::ComboBox::from_id_salt("target")
-                    .selected_text(selected)
-                    .width(260.0)
-                    .show_ui(ui, |ui| {
-                        let filter = self.filter.to_ascii_lowercase();
-                        for p in &self.processes {
-                            if p.name.to_ascii_lowercase().contains(&filter)
-                                || p.pid.to_string().contains(&filter)
-                            {
-                                ui.selectable_value(
-                                    &mut self.selected_pid,
-                                    Some(p.pid),
-                                    format!("{} ({})", p.name, p.pid),
-                                );
-                            }
-                        }
-                    });
-                if ui.button("Refresh").clicked() {
-                    self.scan();
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label("Capture backend");
-                egui::ComboBox::from_id_salt("backend")
-                    .selected_text(self.settings.backend.label())
-                    .show_ui(ui, |ui| {
-                        for backend in Backend::ALL {
-                            ui.selectable_value(
-                                &mut self.settings.backend,
-                                backend,
-                                backend.label(),
-                            );
-                        }
-                    });
-            });
-            if self.settings.backend == Backend::PresentMon {
+        egui::Frame::group(ui.style())
+            .inner_margin(12.0)
+            .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("PresentMon.exe");
-                    ui.text_edit_singleline(&mut self.settings.presentmon);
+                    ui.vertical(|ui| {
+                        ui.heading(
+                            egui::RichText::new(format!("RustFPS {}", env!("CARGO_PKG_VERSION")))
+                                .size(25.0)
+                                .strong(),
+                        );
+                        ui.label(egui::RichText::new("FRAME & SYSTEM MONITOR").weak().small());
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.checkbox(&mut self.settings.dark, "Dark theme");
+                        let (label, color) = if self.capture.is_none() {
+                            ("IDLE", egui::Color32::GRAY)
+                        } else if self.fresh() {
+                            ("LIVE", egui::Color32::from_rgb(70, 190, 135))
+                        } else {
+                            ("WAITING", egui::Color32::from_rgb(225, 165, 70))
+                        };
+                        ui.colored_label(color, egui::RichText::new(label).strong());
+                    });
                 });
-            }
-        });
-        ui.horizontal(|ui| {
-            if self.capture.is_none() {
-                if ui.button("Start monitoring").clicked() {
-                    self.start();
+
+                ui.separator();
+                ui.add_enabled_ui(self.capture.is_none(), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("TARGET");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.filter)
+                                .hint_text("Filter processes")
+                                .desired_width(170.0),
+                        );
+                        let selected = self
+                            .processes
+                            .iter()
+                            .find(|p| Some(p.pid) == self.selected_pid)
+                            .map(|p| format!("{} · PID {}", p.name, p.pid))
+                            .unwrap_or_else(|| "Choose a running process".into());
+                        egui::ComboBox::from_id_salt("target")
+                            .selected_text(selected)
+                            .width(280.0)
+                            .show_ui(ui, |ui| {
+                                let filter = self.filter.to_ascii_lowercase();
+                                for process in &self.processes {
+                                    if process.name.to_ascii_lowercase().contains(&filter)
+                                        || process.pid.to_string().contains(&filter)
+                                        || process.exe.to_string_lossy().to_ascii_lowercase().contains(&filter)
+                                    {
+                                        ui.selectable_value(
+                                            &mut self.selected_pid,
+                                            Some(process.pid),
+                                            format!("{} ({})", process.name, process.pid),
+                                        );
+                                    }
+                                }
+                            });
+                        if ui.button("↻ Refresh").clicked() {
+                            self.scan();
+                        }
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("CAPTURE");
+                        egui::ComboBox::from_id_salt("backend")
+                            .selected_text(self.settings.backend.label())
+                            .width(320.0)
+                            .show_ui(ui, |ui| {
+                                for backend in Backend::ALL {
+                                    ui.selectable_value(
+                                        &mut self.settings.backend,
+                                        backend,
+                                        backend.label(),
+                                    );
+                                }
+                            });
+                        if self.settings.backend == Backend::PresentMon {
+                            ui.label("PresentMon.exe");
+                            ui.text_edit_singleline(&mut self.settings.presentmon);
+                        }
+                    });
+                });
+
+                ui.horizontal_wrapped(|ui| {
+                    if self.capture.is_none() {
+                        let start = egui::Button::new("▶ Start monitoring")
+                            .fill(egui::Color32::from_rgb(47, 145, 112));
+                        if ui.add_enabled(self.selected_pid.is_some(), start).clicked() {
+                            self.start();
+                        }
+                    } else if ui
+                        .add(
+                            egui::Button::new("■ Stop monitoring")
+                                .fill(egui::Color32::from_rgb(170, 70, 70)),
+                        )
+                        .clicked()
+                    {
+                        self.stop("Stopped");
+                    }
+                    ui.checkbox(&mut self.settings.overlay, "FPS overlay");
+                    ui.label("UI refresh");
+                    ui.add(
+                        egui::Slider::new(&mut self.settings.refresh_ms, 50..=1000)
+                            .suffix(" ms")
+                            .clamp_to_range(true),
+                    );
+                });
+
+                ui.label(egui::RichText::new(&self.status).weak());
+                if self.dropped > 0 {
+                    ui.colored_label(
+                        egui::Color32::from_rgb(230, 160, 65),
+                        format!(
+                            "{} capture loss/overflow notifications; benchmark may be incomplete",
+                            self.dropped
+                        ),
+                    );
                 }
-            } else if ui.button("Stop monitoring").clicked() {
-                self.stop("Stopped");
-            }
-            ui.checkbox(&mut self.settings.overlay, "FPS overlay");
-            ui.label("Refresh");
-            ui.add(egui::Slider::new(&mut self.settings.refresh_ms, 50..=1000).suffix(" ms"));
-        });
-        ui.label(&self.status);
-        if self.dropped > 0 {
-            ui.colored_label(
-                egui::Color32::from_rgb(240, 166, 66),
-                format!(
-                    "{} capture loss/overflow notifications; benchmark may be incomplete",
-                    self.dropped
-                ),
-            );
-        }
-        if !self.notice.is_empty() {
-            ui.label(&self.notice);
-        }
+                if !self.notice.is_empty() {
+                    ui.label(egui::RichText::new(&self.notice).color(
+                        egui::Color32::from_rgb(225, 170, 85),
+                    ));
+                }
+            });
     }
     fn measurements(&mut self, ui: &mut egui::Ui) {
         let metric_backend = if self.stats.is_empty() {
@@ -429,10 +468,12 @@ impl RustFpsApp {
                 ("Minimum", self.stats.min_fps()),
                 ("Maximum", self.stats.max_fps()),
             ]) {
-                col.group(|ui| {
-                    ui.label(label);
-                    ui.heading(fmt(value));
-                });
+                egui::Frame::group(col.style())
+                    .inner_margin(10.0)
+                    .show(col, |ui| {
+                        ui.label(egui::RichText::new(label).weak());
+                        ui.heading(egui::RichText::new(fmt(value)).size(25.0).strong());
+                    });
             }
         });
         ui.horizontal(|ui| {
@@ -470,6 +511,9 @@ impl RustFpsApp {
             "{graph} · {} recent intervals (max 2048)",
             self.stats.len()
         ));
+        if self.stats.is_empty() {
+            ui.small("No frame intervals yet. Start a game and wait for the selected capture backend to report valid observations.");
+        }
         Plot::new(if self.frametime_plot {
             "frametime"
         } else {
@@ -507,10 +551,12 @@ impl RustFpsApp {
                 ("GPU (busiest engine)", percent(h.gpu_busiest_engine)),
                 ("Dedicated GPU memory", vram),
             ]) {
-                col.group(|ui| {
-                    ui.label(label);
-                    ui.heading(value);
-                });
+                egui::Frame::group(col.style())
+                    .inner_margin(10.0)
+                    .show(col, |ui| {
+                        ui.label(egui::RichText::new(label).weak());
+                        ui.heading(egui::RichText::new(value).size(21.0).strong());
+                    });
             }
         });
         ui.small(
@@ -617,22 +663,36 @@ impl eframe::App for RustFpsApp {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         let previous = self.settings.clone();
         self.poll();
-        ctx.set_visuals(if self.settings.dark {
+        let mut visuals = if self.settings.dark {
             egui::Visuals::dark()
         } else {
             egui::Visuals::light()
-        });
+        };
+        visuals.selection.bg_fill = egui::Color32::from_rgb(55, 155, 125);
+        visuals.hyperlink_color = egui::Color32::from_rgb(85, 180, 155);
+        ctx.set_visuals(visuals);
+
+        let mut style = (*ctx.style()).clone();
+        style.spacing.item_spacing = egui::vec2(10.0, 10.0);
+        style.spacing.button_padding = egui::vec2(12.0, 7.0);
+        ctx.set_style(style);
+
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 self.top(ui);
-                ui.separator();
-                self.measurements(ui);
-                ui.separator();
-                self.hardware(ui);
-                ui.separator();
-                self.benchmark_ui(ui);
-                ui.separator();
-                self.overlay_settings(ui);
+                ui.add_space(2.0);
+                egui::Frame::group(ui.style())
+                    .inner_margin(12.0)
+                    .show(ui, |ui| self.measurements(ui));
+                egui::Frame::group(ui.style())
+                    .inner_margin(12.0)
+                    .show(ui, |ui| self.hardware(ui));
+                egui::Frame::group(ui.style())
+                    .inner_margin(12.0)
+                    .show(ui, |ui| self.benchmark_ui(ui));
+                egui::Frame::group(ui.style())
+                    .inner_margin(12.0)
+                    .show(ui, |ui| self.overlay_settings(ui));
             });
         });
         let display = if self.fresh() {
@@ -640,9 +700,14 @@ impl eframe::App for RustFpsApp {
         } else {
             "— FPS".into()
         };
+        let overlay_backend = if self.capture.is_some() || !self.stats.is_empty() {
+            self.stats_backend
+        } else {
+            self.settings.backend
+        };
         let detail = format!(
             "{} · {} ms",
-            self.settings.backend.metric(),
+            overlay_backend.metric(),
             if self.fresh() {
                 fmt(self.stats.latest_frametime())
             } else {

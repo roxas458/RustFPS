@@ -1,9 +1,11 @@
+use std::path::PathBuf;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 #[derive(Clone, Debug)]
 pub struct GameProcess {
     pub pid: u32,
     pub name: String,
+    pub exe: PathBuf,
     pub started_at: u64,
 }
 
@@ -25,6 +27,7 @@ pub fn enumerate(system: &mut System) -> Vec<GameProcess> {
             Some(GameProcess {
                 pid: pid.as_u32(),
                 name,
+                exe: exe.to_path_buf(),
                 started_at: process.start_time(),
             })
         })

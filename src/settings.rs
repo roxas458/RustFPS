@@ -1,5 +1,5 @@
 use crate::capture::Backend;
-use std::{fs, io, path::PathBuf};
+use std::{fs::{self, OpenOptions}, io::{self, Write}, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -63,11 +63,30 @@ impl Settings {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let temp = path.with_extension(format!("{}.tmp", std::process::id()));
-        fs::write(&temp, self.encode())?;
-        if let Err(e) = fs::rename(&temp, &path) {
-            let _ = fs::remove_file(temp);
-            return Err(e);
+
+        // A per-write name avoids collisions between multiple RustFPS instances.
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let temp = path.with_file_name(format!(
+            "settings-{}-{nonce}.tmp",
+            std::process::id()
+        ));
+
+        let write_result = (|| {
+            let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+            file.write_all(self.encode().as_bytes())?;
+            file.sync_all()
+        })();
+        if let Err(error) = write_result {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+
+        if let Err(error) = atomic_replace(&temp, &path) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
         }
         Ok(())
     }
@@ -127,6 +146,34 @@ impl Settings {
         s
     }
 }
+#[cfg(windows)]
+fn atomic_replace(temp: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+
+    let source: Vec<u16> = temp.as_os_str().encode_wide().chain(Some(0)).collect();
+    let target: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
+    let result = unsafe {
+        MoveFileExW(
+            source.as_ptr(),
+            target.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if result == 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(windows))]
+fn atomic_replace(temp: &Path, destination: &Path) -> io::Result<()> {
+    fs::rename(temp, destination)
+}
+
 fn finite(value: &str, fallback: f32, min: f32, max: f32) -> f32 {
     value
         .parse::<f32>()
@@ -142,6 +189,25 @@ fn clean(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn atomic_replace_overwrites_existing_destination() {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let root = std::env::temp_dir();
+        let destination = root.join(format!("rustfps-settings-{stamp}.txt"));
+        let temp = root.join(format!("rustfps-settings-{stamp}.tmp"));
+
+        fs::write(&destination, "old settings").unwrap();
+        fs::write(&temp, "new settings").unwrap();
+        atomic_replace(&temp, &destination).unwrap();
+
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "new settings");
+        assert!(!temp.exists());
+        let _ = fs::remove_file(destination);
+    }
+
     #[test]
     fn roundtrip_and_validate() {
         let s = Settings::default();
