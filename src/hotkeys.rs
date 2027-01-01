@@ -52,9 +52,7 @@ impl Hotkeys {
                     Input::KeyboardAndMouse::{
                         RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
                     },
-                    WindowsAndMessaging::{
-                        GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY,
-                    },
+                    WindowsAndMessaging::{GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY},
                 },
             };
 
