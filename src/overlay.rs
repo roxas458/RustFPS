@@ -68,14 +68,13 @@ pub fn show(ctx: &egui::Context, settings: &Settings, data: &OverlayData<'_>) {
                                         .color(egui::Color32::from_rgb(170, 185, 198)),
                                 );
                                 ui.label(
-                                    egui::RichText::new(data.state)
-                                        .size(10.0)
-                                        .strong()
-                                        .color(if data.fps.is_some() {
+                                    egui::RichText::new(data.state).size(10.0).strong().color(
+                                        if data.fps.is_some() {
                                             color
                                         } else {
                                             egui::Color32::from_rgb(232, 179, 95)
-                                        }),
+                                        },
+                                    ),
                                 );
                             });
                             ui.horizontal(|ui| {

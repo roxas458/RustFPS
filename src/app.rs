@@ -504,7 +504,10 @@ impl RustFpsApp {
                         (Page::Overlay, "OVERLAY & SETTINGS"),
                     ] {
                         if ui
-                            .selectable_label(self.page == page, egui::RichText::new(label).strong())
+                            .selectable_label(
+                                self.page == page,
+                                egui::RichText::new(label).strong(),
+                            )
                             .clicked()
                         {
                             self.page = page;
@@ -703,7 +706,9 @@ impl RustFpsApp {
             }
         });
         ui.horizontal(|ui| {
-            ui.add(egui::Slider::new(&mut self.settings.overlay_font, 14.0..=48.0).text("Font size"));
+            ui.add(
+                egui::Slider::new(&mut self.settings.overlay_font, 14.0..=48.0).text("Font size"),
+            );
             ui.color_edit_button_srgb(&mut self.settings.overlay_rgb);
         });
         ui.horizontal(|ui| {
@@ -798,7 +803,11 @@ impl eframe::App for RustFpsApp {
         };
         let overlay_data = crate::overlay::OverlayData {
             fps: if fresh { self.stats.latest_fps() } else { None },
-            average_fps: if fresh { self.stats.average_fps() } else { None },
+            average_fps: if fresh {
+                self.stats.average_fps()
+            } else {
+                None
+            },
             frametime_ms: if fresh {
                 self.stats.latest_frametime()
             } else {
